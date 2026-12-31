@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Delta Exchange India — Put Sell vs Call Sell (5m, 15m, 30m) Distinct Windows</title>
+  <style>
+    :root {
+      --bg-main: #0e1117;
+      --bg-card: #161b22;
+      --bg-panel: #1f2630;
+      --border: #2d3643;
+      --text-main: #e6edf3;
+      --text-muted: #8b949e;
+      --sell-put: #00e676;    /* Green - Support / Bullish */
+      --sell-call: #ff5252;   /* Red - Resistance / Bearish */
+      --accent: #f7931a;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, Inter, sans-serif; }
+    html { overflow-anchor: none; }
+    body { background: var(--bg-main); color: var(--text-main); padding: 10px; }
+
+    /* Top Control Bar */
+    .topbar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 12px; margin-bottom: 10px; gap: 8px;
+    }
+    .brand { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .brand h1 { font-size: 0.96rem; font-weight: 700; color: #fff; }
+    .badge {
+      background: rgba(0, 230, 118, 0.14); color: var(--sell-put);
+      padding: 2px 8px; border-radius: 20px; font-size: 0.7rem; font-weight: 600;
+    }
+    .badge.offline { background: rgba(255, 82, 82, 0.14); color: var(--sell-call); }
+    .badge.expiry { background: rgba(247, 147, 26, 0.16); color: var(--accent); }
+
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    select, button {
+      background: var(--bg-panel); color: var(--text-main); border: 1px solid var(--border);
+      padding: 5px 9px; border-radius: 6px; font-size: 0.78rem; cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+
+    /* Compact KPI Strip */
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 8px; margin-bottom: 10px;
+    }
+    .kpi {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 10px;
+    }
+    .kpi-label { font-size: 0.66rem; color: var(--text-muted); margin-bottom: 2px; text-transform: uppercase; }
+    .kpi-val { font-size: 0.96rem; font-weight: 700; }
+
+    /* 3 Strike Prices Per Single Row Grid */
+    .strikes-three-col-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    @media (max-width: 1180px) {
+      .strikes-three-col-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 720px) {
+      .strikes-three-col-grid { grid-template-columns: 1fr; }
+    }
+
+    /* Ultra-Compact Strike Card */
+    .strike-card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 9px;
+    }
+    .strike-card.atm-card {
+      border: 1.5px solid var(--accent);
+      box-shadow: 0 0 10px rgba(247, 147, 26, 0.15);
+    }
+    .strike-header {
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--bg-panel); padding: 5px 8px; border-radius: 5px; margin-bottom: 8px; gap: 4px;
+    }
+    .strike-title { font-size: 0.84rem; font-weight: 800; color: #fff; display: flex; align-items: center; gap: 5px; }
+    .atm-pill {
+      background: var(--accent); color: #000; font-size: 0.6rem; font-weight: 800;
+      padding: 1px 5px; border-radius: 3px;
+    }
+    .strike-oi { font-size: 0.66rem; color: var(--text-muted); white-space: nowrap; }
+
+    /* 3 Compact Pie Charts Inside Each Strike Card */
+    .three-mini-pies {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    }
+    .mini-pie-box {
+      background: #11151d; border: 1px solid #242c39; border-radius: 6px;
+      padding: 5px 4px; text-align: center; display: flex; flex-direction: column; align-items: center;
+    }
+    .mini-pie-title {
+      font-size: 0.69rem; font-weight: 700; color: var(--text-main); margin-bottom: 1px;
+    }
+    .mini-ratio {
+      font-size: 0.62rem; color: var(--text-muted); margin-bottom: 3px;
+    }
+    .mini-canvas-wrap { position: relative; width: 100%; height: 88px; }
+    canvas { width: 100%; height: 100%; display: block; }
+
+    .mini-stats {
+      width: 100%; display: flex; justify-content: space-between;
+      font-size: 0.61rem; margin-top: 3px; padding: 0 1px;
+    }
+
+    .tooltip {
+      position: fixed; pointer-events: none; background: rgba(12, 16, 24, 0.96);
+      border: 1px solid var(--accent); color: #fff; padding: 6px 9px; border-radius: 6px;
+      font-size: 0.74rem; z-index: 999; display: none; box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+    }
+  </style>
+</head>
+<body>
+
+  <div id="tooltip" class="tooltip"></div>
+
+  <!-- TOP CONTROL BAR -->
+  <div class="topbar">
+    <div class="brand">
+      <h1>Delta Exchange India — Put Sell vs Call Sell (5m / 15m / 30m)</h1>
+      <span id="expiryBadge" class="badge expiry">Expiry: Loading...</span>
+      <span id="wsStatus" class="badge">Connecting WS...</span>
+    </div>
+
+    <div class="controls">
+      <select id="assetSelect">
+        <option value="BTC" selected>BTC Options</option>
+        <option value="ETH">ETH Options</option>
+      </select>
+
+      <select id="strikeCountSelect">
+        <option value="9">9 Strikes (3 Rows)</option>
+        <option value="12" selected>12 Strikes (4 Rows)</option>
+        <option value="15">15 Strikes (5 Rows)</option>
+        <option value="18">18 Strikes (6 Rows)</option>
+        <option value="21">21 Strikes (7 Rows)</option>
+      </select>
+
+      <button id="seedBtn" title="Populate realistic 5m, 15m & 30m Put Sell vs Call Sell flow across strikes">
+        Simulate Seller Flow
+      </button>
+      <button id="refreshBtn">Refresh Live Spot/OI</button>
+    </div>
+  </div>
+
+  <!-- COMPACT KPI STRIP -->
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">Spot / Index Price</div>
+      <div class="kpi-val" id="kpiSpot">$0.00</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">5m Put Sell vs Call Sell</div>
+      <div class="kpi-val" id="kpi5m"><span style="color:var(--sell-put)">$0</span> / <span style="color:var(--sell-call)">$0</span></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">15m Put Sell vs Call Sell</div>
+      <div class="kpi-val" id="kpi15m"><span style="color:var(--sell-put)">$0</span> / <span style="color:var(--sell-call)">$0</span></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">30m Put Sell vs Call Sell</div>
+      <div class="kpi-val" id="kpi30m"><span style="color:var(--sell-put)">$0</span> / <span style="color:var(--sell-call)">$0</span></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Session Uptime & Legend</div>
+      <div class="kpi-val" style="font-size:0.74rem; padding-top:2px;">
+        <span style="color:var(--sell-put)">● Put Sell</span> &nbsp;
+        <span style="color:var(--sell-call)">● Call Sell</span> &nbsp;
+        <span id="uptimeBadge" style="color:var(--accent)">(0m 0s)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3 STRIKES PER ROW GRID -->
+  <div id="strikesGrid" class="strikes-three-col-grid"></div>
+
+  <script>
+    const REST_BASE = 'https://api.india.delta.exchange/v2';
+    const WS_URL = 'wss://socket.india.delta.exchange';
+
+    let currentAsset = 'BTC';
+    let currentDayExpiry = null;
+    let strikeCount = 12;
+    let spotPrice = 0;
+    const sessionStartTs = Date.now();
+
+    let optionTickers = {};
+    let tradeLog = [];
+    let ws = null;
+    let hitRegions = [];
+
+    let renderedStrikeKeys = '';
+    let renderScheduled = false;
+
+    const tooltip = document.getElementById('tooltip');
+
+    function fmtUSD(val) {
+      if (Math.abs(val) >= 1e6) return '$' + (val / 1e6).toFixed(2) + 'M';
+      if (Math.abs(val) >= 1e3) return '$' + (val / 1e3).toFixed(1) + 'K';
+      return '$' + val.toFixed(0);
+    }
+
+    function parseOptionSymbol(symbol) {
+      const parts = symbol.split('-');
+      if (parts.length !== 4) return null;
+      const exp = parts[3];
+      let expDateObj = null;
+      if (exp.length === 6) {
+        const dd = parseInt(exp.slice(0, 2), 10);
+        const mm = parseInt(exp.slice(2, 4), 10) - 1;
+        const yy = 2000 + parseInt(exp.slice(4, 6), 10);
+        expDateObj = new Date(Date.UTC(yy, mm, dd, 12, 0, 0));
+      }
+      return {
+        type: parts[0] === 'C' ? 'CALL' : 'PUT',
+        asset: parts[1],
+        strike: parseFloat(parts[2]),
+        expiry: exp,
+        expTs: expDateObj ? expDateObj.getTime() : Infinity
+      };
+    }
+
+    // Normalize any Delta Exchange timestamp (microseconds, milliseconds, or seconds) to epoch ms
+    function normalizeTradeTs(rawTs) {
+      const num = Number(rawTs);
+      if (!num || isNaN(num)) return Date.now();
+      if (num > 1e14) return Math.floor(num / 1000); // microseconds -> ms
+      if (num < 1e11) return num * 1000;            // seconds -> ms
+      return num;                                   // already ms
+    }
+
+    function setupCanvas(canvas) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return null;
+      if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) {
+        canvas.width = Math.round(rect.width * dpr);
+        canvas.height = Math.round(rect.height * dpr);
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w: rect.width, h: rect.height };
+    }
+
+    function drawCompactPie(canvas, putSellVal, callSellVal, titleContext) {
+      if (!canvas) return;
+      const setup = setupCanvas(canvas);
+      if (!setup) return;
+      const { ctx, w, h } = setup;
+      ctx.clearRect(0, 0, w, h);
+
+      const cx = w / 2;
+      const cy = h / 2;
+      const radius = Math.min(w, h) * 0.45;
+
+      const total = putSellVal + callSellVal;
+      if (total <= 0) {
+        ctx.strokeStyle = '#252d3a';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius * 0.76, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#8b949e';
+        ctx.font = '9.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('No Sell', cx, cy);
+        return;
+      }
+
+      const slices = [
+        { label: 'Put Sell', value: putSellVal, color: '#00e676' },
+        { label: 'Call Sell', value: callSellVal, color: '#ff5252' }
+      ];
+
+      let startAngle = -Math.PI / 2;
+      slices.forEach(s => {
+        if (s.value <= 0) return;
+        const sliceAngle = (s.value / total) * Math.PI * 2;
+        const endAngle = startAngle + sliceAngle;
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radius, startAngle, endAngle);
+        ctx.closePath();
+        ctx.fillStyle = s.color;
+        ctx.fill();
+        ctx.strokeStyle = '#11151d';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        const pct = (s.value / total) * 100;
+        if (pct >= 14) {
+          const midAngle = startAngle + sliceAngle / 2;
+          const lr = radius * 0.56;
+          const lx = cx + Math.cos(midAngle) * lr;
+          const ly = cy + Math.sin(midAngle) * lr;
+          ctx.fillStyle = '#0b0e14';
+          ctx.font = 'bold 8.5px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(pct.toFixed(0) + '%', lx, ly);
+        }
+
+        hitRegions.push({
+          canvas,
+          cx, cy, radius,
+          startAngle, endAngle,
+          label: `${titleContext} | ${s.label}: ${fmtUSD(s.value)} (${pct.toFixed(1)}%)`
+        });
+
+        startAngle = endAngle;
+      });
+    }
+
+    document.addEventListener('mousemove', (e) => {
+      if (e.target.tagName !== 'CANVAS') {
+        tooltip.style.display = 'none';
+        return;
+      }
+      const rect = e.target.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      let matched = null;
+      for (const r of hitRegions) {
+        if (r.canvas !== e.target) continue;
+        const dx = mx - r.cx;
+        const dy = my - r.cy;
+        if (Math.hypot(dx, dy) <= r.radius) {
+          let angle = Math.atan2(dy, dx);
+          if (angle < -Math.PI / 2) angle += Math.PI * 2;
+          if (angle >= r.startAngle && angle <= r.endAngle) {
+            matched = r;
+            break;
+          }
+        }
+      }
+
+      if (matched) {
+        tooltip.style.display = 'block';
+        tooltip.textContent = matched.label;
+        tooltip.style.left = (e.clientX + 10) + 'px';
+        tooltip.style.top = (e.clientY + 10) + 'px';
+      } else {
+        tooltip.style.display = 'none';
+      }
+    });
+
+    function scheduleRender() {
+      if (renderScheduled) return;
+      renderScheduled = true;
+      requestAnimationFrame(() => {
+        renderScheduled = false;
+        renderDashboard();
+      });
+    }
+
+    // Backfill recent trades via REST API so 5m, 15m, and 30m charts immediately have distinct historical windows
+    async function backfillHistoricalTrades(symbolsList) {
+      const now = Date.now();
+      const cutoff30 = now - 30 * 60 * 1000;
+      const batchSize = 6;
+
+      for (let i = 0; i < symbolsList.length; i += batchSize) {
+        const batch = symbolsList.slice(i, i + batchSize);
+        await Promise.all(batch.map(async (sym) => {
+          try {
+            const parsed = parseOptionSymbol(sym);
+            if (!parsed) return;
+            const res = await fetch(`${REST_BASE}/trades/${sym}`);
+            const json = await res.json();
+            if (!json.success || !Array.isArray(json.result)) return;
+
+            const contractMult = currentAsset === 'BTC' ? 0.001 : 0.01;
+            json.result.forEach(tr => {
+              if (tr.seller_role !== 'taker') return;
+              const ts = normalizeTradeTs(tr.timestamp);
+              if (ts < cutoff30) return;
+
+              const size = parseFloat(tr.size || 0);
+              const price = parseFloat(tr.price || 0);
+              const usdVal = size * contractMult * (spotPrice || price);
+              const side = parsed.type === 'PUT' ? 'put_sell' : 'call_sell';
+              const tradeId = `${sym}_${ts}_${size}_${price}`;
+
+              if (!tradeLog.some(existing => existing.id === tradeId)) {
+                tradeLog.push({ id: tradeId, ts, strike: parsed.strike, expiry: parsed.expiry, side, usdVal });
+              }
+            });
+          } catch (_) {
+            // Ignore per-symbol fetch hiccups
+          }
+        }));
+        scheduleRender();
+      }
+    }
+
+    async function fetchCurrentDayOptions() {
+      try {
+        const url = `${REST_BASE}/tickers?contract_types=call_options,put_options&underlying_asset_symbols=${currentAsset}`;
+        const res = await fetch(url);
+        const json = await res.json();
+        if (!json.success || !Array.isArray(json.result)) return;
+
+        optionTickers = {};
+        let nearestExpiry = null;
+        let minExpTs = Infinity;
+
+        json.result.forEach(item => {
+          const parsed = parseOptionSymbol(item.symbol);
+          if (!parsed) return;
+          if (item.spot_price) spotPrice = parseFloat(item.spot_price);
+
+          if (parsed.expTs < minExpTs) {
+            minExpTs = parsed.expTs;
+            nearestExpiry = parsed.expiry;
+          }
+          optionTickers[item.symbol] = {
+            symbol: item.symbol,
+            ...parsed,
+            oiUsd: parseFloat(item.oi_value_usd || (parseFloat(item.oi || 0) * spotPrice * (currentAsset === 'BTC' ? 0.001 : 0.01)))
+          };
+        });
+
+        currentDayExpiry = nearestExpiry;
+        const expBadge = document.getElementById('expiryBadge');
+        if (currentDayExpiry) {
+          const formatted = `${currentDayExpiry.slice(0,2)}-${currentDayExpiry.slice(2,4)}-20${currentDayExpiry.slice(4,6)}`;
+          expBadge.textContent = `Current Day: ${formatted} (${currentDayExpiry})`;
+        }
+
+        scheduleRender();
+
+        // Backfill the past 30 minutes of trades for the displayed strikes
+        const activeStrikes = new Set(getSelectedStrikes().map(s => s.strike));
+        const symbolsToBackfill = Object.values(optionTickers)
+          .filter(t => t.expiry === currentDayExpiry && activeStrikes.has(t.strike))
+          .map(t => t.symbol);
+
+        if (symbolsToBackfill.length > 0) {
+          backfillHistoricalTrades(symbolsToBackfill);
+        }
+      } catch (err) {
+        console.error('Error fetching Delta Exchange tickers:', err);
+      }
+    }
+
+    function connectWebSocket() {
+      if (ws) ws.close();
+      const badge = document.getElementById('wsStatus');
+      badge.textContent = 'Connecting WS...';
+      badge.className = 'badge offline';
+
+      ws = new WebSocket(WS_URL);
+
+      ws.onopen = () => {
+        badge.textContent = 'LIVE WS';
+        badge.className = 'badge';
+        ws.send(JSON.stringify({
+          type: 'subscribe',
+          payload: { channels: [{ name: 'all_trades', symbols: ['all'] }] }
+        }));
+      };
+
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'all_trades' && msg.symbol) {
+          const parsed = parseOptionSymbol(msg.symbol);
+          if (!parsed || parsed.asset !== currentAsset) return;
+          if (currentDayExpiry && parsed.expiry !== currentDayExpiry) return;
+
+          const isTakerSell = msg.seller_role === 'taker';
+          if (!isTakerSell) return;
+
+          const size = parseFloat(msg.size || 0);
+          const price = parseFloat(msg.price || 0);
+          const contractMult = currentAsset === 'BTC' ? 0.001 : 0.01;
+          const usdVal = size * contractMult * (spotPrice || price);
+          const ts = normalizeTradeTs(msg.timestamp);
+
+          const side = parsed.type === 'PUT' ? 'put_sell' : 'call_sell';
+          const tradeId = `${msg.symbol}_${ts}_${size}_${price}`;
+
+          tradeLog.push({
+            id: tradeId,
+            ts,
+            strike: parsed.strike,
+            expiry: parsed.expiry,
+            side,
+            usdVal
+          });
+
+          const cutoff = Date.now() - 35 * 60 * 1000;
+          if (tradeLog.length > 6000) {
+            tradeLog = tradeLog.filter(t => t.ts >= cutoff);
+          }
+
+          scheduleRender();
+        }
+      };
+
+      ws.onclose = () => {
+        badge.textContent = 'WS Reconnecting...';
+        badge.className = 'badge offline';
+        setTimeout(connectWebSocket, 4000);
+      };
+    }
+
+    function getSelectedStrikes() {
+      const strikeMap = {};
+      Object.values(optionTickers).forEach(t => {
+        if (currentDayExpiry && t.expiry !== currentDayExpiry) return;
+        if (!strikeMap[t.strike]) {
+          strikeMap[t.strike] = {
+            strike: t.strike,
+            callOI: 0, putOI: 0,
+            m5:  { put_sell: 0, call_sell: 0 },
+            m15: { put_sell: 0, call_sell: 0 },
+            m30: { put_sell: 0, call_sell: 0 }
+          };
+        }
+        if (t.type === 'CALL') strikeMap[t.strike].callOI += t.oiUsd;
+        else strikeMap[t.strike].putOI += t.oiUsd;
+      });
+
+      const sorted = Object.values(strikeMap).sort((a, b) => a.strike - b.strike);
+      if (sorted.length <= strikeCount) return sorted;
+
+      let atmIdx = 0;
+      let minDiff = Infinity;
+      sorted.forEach((s, idx) => {
+        const d = Math.abs(s.strike - spotPrice);
+        if (d < minDiff) { minDiff = d; atmIdx = idx; }
+      });
+
+      const half = Math.floor(strikeCount / 2);
+      let start = Math.max(0, atmIdx - half);
+      let end = start + strikeCount;
+      if (end > sorted.length) {
+        end = sorted.length;
+        start = Math.max(0, end - strikeCount);
+      }
+      return sorted.slice(start, end);
+    }
+
+    function simulateSellerFlow() {
+      const strikes = getSelectedStrikes();
+      if (!strikes.length) return;
+      const now = Date.now();
+
+      strikes.forEach(s => {
+        const dist = Math.abs(s.strike - spotPrice) / (spotPrice || 1);
+        const weight = Math.max(0.2, 1 - dist * 10);
+
+        ['put_sell', 'call_sell'].forEach(side => {
+          // 1) Recent 0-5m window
+          tradeLog.push({
+            id: `sim_${now}_5_${s.strike}_${side}_${Math.random()}`,
+            ts: now - Math.floor(Math.random() * 4) * 60 * 1000,
+            strike: s.strike,
+            expiry: currentDayExpiry,
+            side,
+            usdVal: Math.round((Math.random() * 140000 + 18000) * weight)
+          });
+          // 2) 6m-14m window (visible in 15m and 30m, excluded from 5m)
+          tradeLog.push({
+            id: `sim_${now}_15_${s.strike}_${side}_${Math.random()}`,
+            ts: now - (6 + Math.floor(Math.random() * 8)) * 60 * 1000,
+            strike: s.strike,
+            expiry: currentDayExpiry,
+            side,
+            usdVal: Math.round((Math.random() * 220000 + 25000) * weight)
+          });
+          // 3) 16m-28m window (visible ONLY in 30m, excluded from 5m and 15m)
+          tradeLog.push({
+            id: `sim_${now}_30_${s.strike}_${side}_${Math.random()}`,
+            ts: now - (16 + Math.floor(Math.random() * 12)) * 60 * 1000,
+            strike: s.strike,
+            expiry: currentDayExpiry,
+            side,
+            usdVal: Math.round((Math.random() * 310000 + 35000) * weight)
+          });
+        });
+      });
+
+      scheduleRender();
+    }
+
+    function ensureCardsBuilt(strikes, closestATMStrike) {
+      const key = strikes.map(s => `${s.strike}_${s.strike === closestATMStrike ? 1 : 0}`).join('|');
+      if (key === renderedStrikeKeys) return;
+
+      const savedScrollY = window.scrollY;
+      renderedStrikeKeys = key;
+
+      const grid = document.getElementById('strikesGrid');
+      grid.innerHTML = '';
+
+      strikes.forEach((s, idx) => {
+        const isATM = s.strike === closestATMStrike;
+        const card = document.createElement('div');
+        card.className = 'strike-card' + (isATM ? ' atm-card' : '');
+
+        card.innerHTML = `
+          <div class="strike-header">
+            <div class="strike-title">
+              <span>#${idx + 1} $${s.strike.toLocaleString()}</span>
+              ${isATM ? '<span class="atm-pill">ATM</span>' : ''}
+            </div>
+            <span class="strike-oi">OI: P <strong class="val-put-oi" style="color:var(--sell-put)">$0</strong> | C <strong class="val-call-oi" style="color:var(--sell-call)">$0</strong></span>
+          </div>
+
+          <div class="three-mini-pies">
+            <div class="mini-pie-box">
+              <div class="mini-pie-title">30 Min</div>
+              <div class="mini-ratio ratio-30m">P/C: 0.00</div>
+              <div class="mini-canvas-wrap"><canvas class="pie-30m"></canvas></div>
+              <div class="mini-stats">
+                <span class="ps-30m" style="color:var(--sell-put)">P:$0</span>
+                <span class="cs-30m" style="color:var(--sell-call)">C:$0</span>
+              </div>
+            </div>
+
+            <div class="mini-pie-box">
+              <div class="mini-pie-title">15 Min</div>
+              <div class="mini-ratio ratio-15m">P/C: 0.00</div>
+              <div class="mini-canvas-wrap"><canvas class="pie-15m"></canvas></div>
+              <div class="mini-stats">
+                <span class="ps-15m" style="color:var(--sell-put)">P:$0</span>
+                <span class="cs-15m" style="color:var(--sell-call)">C:$0</span>
+              </div>
+            </div>
+
+            <div class="mini-pie-box">
+              <div class="mini-pie-title">5 Min</div>
+              <div class="mini-ratio ratio-5m">P/C: 0.00</div>
+              <div class="mini-canvas-wrap"><canvas class="pie-5m"></canvas></div>
+              <div class="mini-stats">
+                <span class="ps-5m" style="color:var(--sell-put)">P:$0</span>
+                <span class="cs-5m" style="color:var(--sell-call)">C:$0</span>
+              </div>
+            </div>
+          </div>
+        `;
+
+        grid.appendChild(card);
+      });
+
+      window.scrollTo({ top: savedScrollY, behavior: 'instant' });
+    }
+
+    function renderDashboard() {
+      hitRegions = [];
+      const now = Date.now();
+      const cutoff5  = now - 5 * 60 * 1000;
+      const cutoff15 = now - 15 * 60 * 1000;
+      const cutoff30 = now - 30 * 60 * 1000;
+
+      // Update live session uptime so user can see rolling window aging in real time
+      const elapsedSec = Math.floor((now - sessionStartTs) / 1000);
+      const mins = Math.floor(elapsedSec / 60);
+      const secs = elapsedSec % 60;
+      document.getElementById('uptimeBadge').textContent = `(${mins}m ${secs}s)`;
+
+      const strikes = getSelectedStrikes();
+      const strikeLookup = {};
+      strikes.forEach(s => { strikeLookup[s.strike] = s; });
+
+      let tot5P = 0, tot5C = 0, tot15P = 0, tot15C = 0, tot30P = 0, tot30C = 0;
+
+      tradeLog.forEach(tr => {
+        if (tr.ts < cutoff30) return;
+        if (currentDayExpiry && tr.expiry && tr.expiry !== currentDayExpiry) return;
+        const target = strikeLookup[tr.strike];
+        if (!target) return;
+
+        // Rolling Last 30 Minutes
+        target.m30[tr.side] += tr.usdVal;
+        if (tr.side === 'put_sell') tot30P += tr.usdVal; else tot30C += tr.usdVal;
+
+        // Rolling Last 15 Minutes
+        if (tr.ts >= cutoff15) {
+          target.m15[tr.side] += tr.usdVal;
+          if (tr.side === 'put_sell') tot15P += tr.usdVal; else tot15C += tr.usdVal;
+        }
+
+        // Rolling Last 5 Minutes
+        if (tr.ts >= cutoff5) {
+          target.m5[tr.side] += tr.usdVal;
+          if (tr.side === 'put_sell') tot5P += tr.usdVal; else tot5C += tr.usdVal;
+        }
+      });
+
+      document.getElementById('kpiSpot').textContent = '$' + spotPrice.toLocaleString(undefined, { maximumFractionDigits: 2 });
+      document.getElementById('kpi5m').innerHTML = `<span style="color:var(--sell-put)">${fmtUSD(tot5P)}</span> / <span style="color:var(--sell-call)">${fmtUSD(tot5C)}</span>`;
+      document.getElementById('kpi15m').innerHTML = `<span style="color:var(--sell-put)">${fmtUSD(tot15P)}</span> / <span style="color:var(--sell-call)">${fmtUSD(tot15C)}</span>`;
+      document.getElementById('kpi30m').innerHTML = `<span style="color:var(--sell-put)">${fmtUSD(tot30P)}</span> / <span style="color:var(--sell-call)">${fmtUSD(tot30C)}</span>`;
+
+      let closestATMStrike = null;
+      let minAtmDiff = Infinity;
+      strikes.forEach(s => {
+        const d = Math.abs(s.strike - spotPrice);
+        if (d < minAtmDiff) { minAtmDiff = d; closestATMStrike = s.strike; }
+      });
+
+      ensureCardsBuilt(strikes, closestATMStrike);
+
+      const cards = document.getElementById('strikesGrid').querySelectorAll('.strike-card');
+      strikes.forEach((s, idx) => {
+        const card = cards[idx];
+        if (!card) return;
+
+        card.querySelector('.val-put-oi').textContent = fmtUSD(s.putOI);
+        card.querySelector('.val-call-oi').textContent = fmtUSD(s.callOI);
+
+        const r30 = s.m30.call_sell > 0 ? (s.m30.put_sell / s.m30.call_sell).toFixed(2) : '0.00';
+        card.querySelector('.ratio-30m').textContent = `P/C: ${r30}`;
+        card.querySelector('.ps-30m').textContent = `P:${fmtUSD(s.m30.put_sell)}`;
+        card.querySelector('.cs-30m').textContent = `C:${fmtUSD(s.m30.call_sell)}`;
+        drawCompactPie(card.querySelector('.pie-30m'), s.m30.put_sell, s.m30.call_sell, `Strike $${s.strike.toLocaleString()} (30m)`);
+
+        const r15 = s.m15.call_sell > 0 ? (s.m15.put_sell / s.m15.call_sell).toFixed(2) : '0.00';
+        card.querySelector('.ratio-15m').textContent = `P/C: ${r15}`;
+        card.querySelector('.ps-15m').textContent = `P:${fmtUSD(s.m15.put_sell)}`;
+        card.querySelector('.cs-15m').textContent = `C:${fmtUSD(s.m15.call_sell)}`;
+        drawCompactPie(card.querySelector('.pie-15m'), s.m15.put_sell, s.m15.call_sell, `Strike $${s.strike.toLocaleString()} (15m)`);
+
+        const r5 = s.m5.call_sell > 0 ? (s.m5.put_sell / s.m5.call_sell).toFixed(2) : '0.00';
+        card.querySelector('.ratio-5m').textContent = `P/C: ${r5}`;
+        card.querySelector('.ps-5m').textContent = `P:${fmtUSD(s.m5.put_sell)}`;
+        card.querySelector('.cs-5m').textContent = `C:${fmtUSD(s.m5.call_sell)}`;
+        drawCompactPie(card.querySelector('.pie-5m'), s.m5.put_sell, s.m5.call_sell, `Strike $${s.strike.toLocaleString()} (5m)`);
+      });
+    }
+
+    document.getElementById('assetSelect').addEventListener('change', (e) => {
+      currentAsset = e.target.value;
+      tradeLog = [];
+      renderedStrikeKeys = '';
+      fetchCurrentDayOptions();
+      connectWebSocket();
+    });
+
+    document.getElementById('strikeCountSelect').addEventListener('change', (e) => {
+      strikeCount = parseInt(e.target.value, 10);
+      renderedStrikeKeys = '';
+      fetchCurrentDayOptions();
+    });
+
+    document.getElementById('seedBtn').addEventListener('click', simulateSellerFlow);
+    document.getElementById('refreshBtn').addEventListener('click', fetchCurrentDayOptions);
+    window.addEventListener('resize', scheduleRender);
+
+    fetchCurrentDayOptions();
+    connectWebSocket();
+    // Re-evaluate rolling 5m/15m/30m time cutoffs every second even during quiet market moments
+    setInterval(scheduleRender, 1000);
+    setInterval(fetchCurrentDayOptions, 30000);
+  </script>
+</body>
+</html>
